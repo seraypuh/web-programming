@@ -1,10 +1,18 @@
-import { GRID_SIZE, createEmptyGrid, randomIntInclusive, spawnRandomTiles } from './game.js';
+import {
+  GRID_SIZE,
+  createEmptyGrid,
+  moveGrid,
+  randomIntInclusive,
+  spawnRandomTiles,
+} from './game.js';
 
 const gridBackgroundEl = document.getElementById('grid-background');
 const tileContainerEl = document.getElementById('tile-container');
 const currentScoreEl = document.getElementById('current-score');
 
 let grid = createEmptyGrid();
+let tileIdGrid = createEmptyGrid();
+let nextTileId = 1;
 let score = 0;
 
 function renderBackgroundGrid() {
@@ -37,58 +45,169 @@ function getFontSizeForValue(value, cellSize) {
   return `${Math.round(cellSize * 0.25)}px`;
 }
 
-function createTileElement(row, col, value, { isNew = false, isMerged = false } = {}) {
+function positionTileElement(el, row, col, value) {
   const { cellSize, gap } = getCellGeometry();
   const x = col * (cellSize + gap);
   const y = row * (cellSize + gap);
-
-  const tile = document.createElement('div');
   const valueClass = value <= 2048 ? `tile--${value}` : 'tile--super';
 
-  tile.className = `tile ${valueClass}`;
-  if (isNew) tile.classList.add('tile--new');
-  if (isMerged) tile.classList.add('tile--merged');
-
-  tile.style.width = `${cellSize}px`;
-  tile.style.height = `${cellSize}px`;
-  tile.style.fontSize = getFontSizeForValue(value, cellSize);
-  tile.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-  tile.textContent = value;
-
-  return tile;
+  el.className = `tile ${valueClass}`;
+  el.style.width = `${cellSize}px`;
+  el.style.height = `${cellSize}px`;
+  el.style.fontSize = getFontSizeForValue(value, cellSize);
+  el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  el.textContent = value;
 }
 
-function renderTiles(spawnedCoords = []) {
-  tileContainerEl.innerHTML = '';
+function syncTileIdsOnMove(oldGrid, oldIdGrid, direction) {
+  const newIdGrid = createEmptyGrid();
+  const usedOld = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(false));
+
+  const vectors = {
+    left: { dr: 0, dc: -1 },
+    right: { dr: 0, dc: 1 },
+    up: { dr: -1, dc: 0 },
+    down: { dr: 1, dc: 0 },
+  };
+  const { dr, dc } = vectors[direction];
+
+  const rowOrder =
+    direction === 'down'
+      ? [3, 2, 1, 0]
+      : [0, 1, 2, 3];
+  const colOrder =
+    direction === 'right'
+      ? [3, 2, 1, 0]
+      : [0, 1, 2, 3];
+
+  for (const row of rowOrder) {
+    for (const col of colOrder) {
+      const val = grid[row][col];
+      if (val === 0) continue;
+
+      let r = row;
+      let c = col;
+      let matchedId = 0;
+
+      while (r >= 0 && r < GRID_SIZE && c >= 0 && c < GRID_SIZE) {
+        if (!usedOld[r][c] && oldGrid[r][c] !== 0) {
+          usedOld[r][c] = true;
+          matchedId = oldIdGrid[r][c];
+          break;
+        }
+        r -= dr;
+        c -= dc;
+      }
+
+      newIdGrid[row][col] = matchedId || nextTileId++;
+    }
+  }
+
+  return newIdGrid;
+}
+
+function renderTiles(spawnedCoords = [], mergedCoords = []) {
   const spawnedSet = new Set(spawnedCoords.map((item) => `${item.row}:${item.col}`));
-  const fragment = document.createDocumentFragment();
+  const mergedSet = new Set(mergedCoords.map((item) => `${item.row}:${item.col}`));
+
+  const existingEls = new Map();
+  tileContainerEl.querySelectorAll('.tile').forEach((el) => {
+    existingEls.set(Number(el.dataset.id), el);
+  });
+
+  const activeIds = new Set();
 
   for (let row = 0; row < GRID_SIZE; row++) {
     for (let col = 0; col < GRID_SIZE; col++) {
       const value = grid[row][col];
-      if (value !== 0) {
-        const isNew = spawnedSet.has(`${row}:${col}`);
-        fragment.appendChild(createTileElement(row, col, value, { isNew }));
+      if (value === 0) continue;
+
+      const id = tileIdGrid[row][col];
+      activeIds.add(id);
+
+      let el = existingEls.get(id);
+      const isNew = spawnedSet.has(`${row}:${col}`);
+      const isMerged = mergedSet.has(`${row}:${col}`);
+
+      if (!el) {
+        el = document.createElement('div');
+        el.dataset.id = String(id);
+        positionTileElement(el, row, col, value);
+        if (isNew) el.classList.add('tile--new');
+        tileContainerEl.appendChild(el);
+      } else {
+        positionTileElement(el, row, col, value);
+        if (isMerged) {
+          el.classList.remove('tile--merged');
+          void el.offsetWidth;
+          el.classList.add('tile--merged');
+        }
       }
     }
   }
 
-  tileContainerEl.appendChild(fragment);
+  for (const [id, el] of existingEls.entries()) {
+    if (!activeIds.has(id)) {
+      el.remove();
+    }
+  }
 }
 
 function updateScoreDisplay() {
   currentScoreEl.textContent = String(score);
 }
 
+function handleMove(direction) {
+  const prevGrid = grid.map((row) => [...row]);
+  const prevIdGrid = tileIdGrid.map((row) => [...row]);
+
+  const { nextGrid, gainedScore, moved, mergedCells } = moveGrid(grid, direction);
+  if (!moved) return;
+
+  grid = nextGrid;
+  score += gainedScore;
+  updateScoreDisplay();
+
+  tileIdGrid = syncTileIdsOnMove(prevGrid, prevIdGrid, direction);
+
+  const newTilesCount = randomIntInclusive(1, 2);
+  const spawned = spawnRandomTiles(grid, newTilesCount);
+  for (const item of spawned) {
+    tileIdGrid[item.row][item.col] = nextTileId++;
+  }
+
+  renderTiles(spawned, mergedCells);
+}
+
 function startNewGame() {
   grid = createEmptyGrid();
+  tileIdGrid = createEmptyGrid();
   score = 0;
   updateScoreDisplay();
+  tileContainerEl.innerHTML = '';
 
   const initialCount = randomIntInclusive(1, 3);
   const spawned = spawnRandomTiles(grid, initialCount);
+  for (const item of spawned) {
+    tileIdGrid[item.row][item.col] = nextTileId++;
+  }
+
   renderTiles(spawned);
 }
+
+const KEY_TO_DIRECTION = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+};
+
+window.addEventListener('keydown', (event) => {
+  const direction = KEY_TO_DIRECTION[event.key];
+  if (!direction) return;
+  event.preventDefault();
+  handleMove(direction);
+});
 
 window.addEventListener('resize', () => {
   renderTiles();
