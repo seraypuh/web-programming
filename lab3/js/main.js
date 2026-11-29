@@ -8,12 +8,45 @@ import {
 
 const gridBackgroundEl = document.getElementById('grid-background');
 const tileContainerEl = document.getElementById('tile-container');
+const boardWrapperEl = document.querySelector('.board-wrapper');
+const mobileControlsEl = document.getElementById('mobile-controls');
 const currentScoreEl = document.getElementById('current-score');
+
+const gameOverOverlayEl = document.getElementById('game-over-overlay');
+const leaderboardModalEl = document.getElementById('leaderboard-modal');
+const leaderboardBtnEl = document.getElementById('leaderboard-btn');
+const closeLeaderboardBtnEl = document.getElementById('close-leaderboard-btn');
 
 let grid = createEmptyGrid();
 let tileIdGrid = createEmptyGrid();
 let nextTileId = 1;
 let score = 0;
+
+function isGameOverVisible() {
+  return gameOverOverlayEl && !gameOverOverlayEl.classList.contains('hidden');
+}
+
+function isLeaderboardVisible() {
+  return leaderboardModalEl && !leaderboardModalEl.classList.contains('hidden');
+}
+
+function syncControlsVisibility() {
+  if (!mobileControlsEl) return;
+  const shouldHide = isGameOverVisible() || isLeaderboardVisible();
+  mobileControlsEl.classList.toggle('controls-hidden', shouldHide);
+}
+
+function openLeaderboardModal() {
+  if (!leaderboardModalEl) return;
+  leaderboardModalEl.classList.remove('hidden');
+  syncControlsVisibility();
+}
+
+function closeLeaderboardModal() {
+  if (!leaderboardModalEl) return;
+  leaderboardModalEl.classList.add('hidden');
+  syncControlsVisibility();
+}
 
 function renderBackgroundGrid() {
   gridBackgroundEl.innerHTML = '';
@@ -71,14 +104,8 @@ function syncTileIdsOnMove(oldGrid, oldIdGrid, direction) {
   };
   const { dr, dc } = vectors[direction];
 
-  const rowOrder =
-    direction === 'down'
-      ? [3, 2, 1, 0]
-      : [0, 1, 2, 3];
-  const colOrder =
-    direction === 'right'
-      ? [3, 2, 1, 0]
-      : [0, 1, 2, 3];
+  const rowOrder = direction === 'down' ? [3, 2, 1, 0] : [0, 1, 2, 3];
+  const colOrder = direction === 'right' ? [3, 2, 1, 0] : [0, 1, 2, 3];
 
   for (const row of rowOrder) {
     for (const col of colOrder) {
@@ -158,6 +185,8 @@ function updateScoreDisplay() {
 }
 
 function handleMove(direction) {
+  if (isGameOverVisible() || isLeaderboardVisible()) return;
+
   const prevGrid = grid.map((row) => [...row]);
   const prevIdGrid = tileIdGrid.map((row) => [...row]);
 
@@ -193,6 +222,7 @@ function startNewGame() {
   }
 
   renderTiles(spawned);
+  syncControlsVisibility();
 }
 
 const KEY_TO_DIRECTION = {
@@ -203,10 +233,63 @@ const KEY_TO_DIRECTION = {
 };
 
 window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && isLeaderboardVisible()) {
+    closeLeaderboardModal();
+    return;
+  }
+
   const direction = KEY_TO_DIRECTION[event.key];
   if (!direction) return;
   event.preventDefault();
   handleMove(direction);
+});
+
+mobileControlsEl?.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-dir]');
+  if (!btn) return;
+  handleMove(btn.dataset.dir);
+});
+
+let swipeStartX = 0;
+let swipeStartY = 0;
+let activePointerId = null;
+const SWIPE_THRESHOLD = 30;
+
+boardWrapperEl?.addEventListener('pointerdown', (event) => {
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  activePointerId = event.pointerId;
+  swipeStartX = event.clientX;
+  swipeStartY = event.clientY;
+});
+
+boardWrapperEl?.addEventListener('pointerup', (event) => {
+  if (event.pointerId !== activePointerId) return;
+  activePointerId = null;
+
+  const dx = event.clientX - swipeStartX;
+  const dy = event.clientY - swipeStartY;
+  const absX = Math.abs(dx);
+  const absY = Math.abs(dy);
+
+  if (Math.max(absX, absY) < SWIPE_THRESHOLD) return;
+
+  if (absX > absY) {
+    handleMove(dx > 0 ? 'right' : 'left');
+  } else {
+    handleMove(dy > 0 ? 'down' : 'up');
+  }
+});
+
+boardWrapperEl?.addEventListener('pointercancel', () => {
+  activePointerId = null;
+});
+
+leaderboardBtnEl?.addEventListener('click', openLeaderboardModal);
+closeLeaderboardBtnEl?.addEventListener('click', closeLeaderboardModal);
+leaderboardModalEl?.addEventListener('click', (event) => {
+  if (event.target === leaderboardModalEl) {
+    closeLeaderboardModal();
+  }
 });
 
 window.addEventListener('resize', () => {
