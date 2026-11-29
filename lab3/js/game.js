@@ -96,6 +96,8 @@ export function moveGrid(grid, direction) {
   let working = cloneGrid(grid);
   let gainedScore = 0;
   const mergedCells = [];
+  const merges = [];
+  const movements = [];
 
   if (direction === 'up' || direction === 'down') {
     working = transposeGrid(working);
@@ -103,20 +105,87 @@ export function moveGrid(grid, direction) {
 
   for (let i = 0; i < GRID_SIZE; i++) {
     const isReversed = direction === 'right' || direction === 'down';
-    const sourceLine = isReversed ? [...working[i]].reverse() : [...working[i]];
-    const { row: processedLine, gainedScore: lineScore, mergedIndices } =
-      slideAndMergeLineLeft(sourceLine);
+    const originalLine = [...working[i]];
+    const sourceLine = isReversed ? [...originalLine].reverse() : [...originalLine];
 
-    gainedScore += lineScore;
+    const items = sourceLine
+      .map((val, idx) => ({ val, srcIndices: [idx] }))
+      .filter((item) => item.val !== 0);
 
-    for (const idx of mergedIndices) {
+    const mergedFlags = new Array(items.length).fill(false);
+
+    let k = 0;
+    while (k < items.length - 1) {
+      if (items[k].val === items[k + 1].val) {
+        const mergedValue = items[k].val + items[k + 1].val;
+        gainedScore += mergedValue;
+
+        const targetLineIdx = k;
+        const fromA = isReversed
+          ? GRID_SIZE - 1 - items[k].srcIndices[0]
+          : items[k].srcIndices[0];
+        const fromB = isReversed
+          ? GRID_SIZE - 1 - items[k + 1].srcIndices[0]
+          : items[k + 1].srcIndices[0];
+        const toIdx = isReversed ? GRID_SIZE - 1 - targetLineIdx : targetLineIdx;
+
+        const mapCoord = (lineIdx) =>
+          direction === 'left' || direction === 'right'
+            ? { row: i, col: lineIdx }
+            : { row: lineIdx, col: i };
+
+        merges.push({
+          fromA: mapCoord(fromA),
+          fromB: mapCoord(fromB),
+          to: mapCoord(toIdx),
+          value: mergedValue,
+        });
+
+        items[k] = {
+          val: mergedValue,
+          srcIndices: [...items[k].srcIndices, ...items[k + 1].srcIndices],
+        };
+        items.splice(k + 1, 1);
+        mergedFlags[k] = true;
+        mergedFlags.splice(k + 1, 1);
+        k = 0;
+      } else {
+        k++;
+      }
+    }
+
+    items.forEach((item, finalLineIdx) => {
+      const toLineIdx = isReversed ? GRID_SIZE - 1 - finalLineIdx : finalLineIdx;
+      const toCoord =
+        direction === 'left' || direction === 'right'
+          ? { row: i, col: toLineIdx }
+          : { row: toLineIdx, col: i };
+
+      for (const srcLineIdx of item.srcIndices) {
+        const fromLineIdx = isReversed ? GRID_SIZE - 1 - srcLineIdx : srcLineIdx;
+        const fromCoord =
+          direction === 'left' || direction === 'right'
+            ? { row: i, col: fromLineIdx }
+            : { row: fromLineIdx, col: i };
+
+        movements.push({ from: fromCoord, to: toCoord });
+      }
+    });
+
+    const processedLine = items.map((item) => item.val);
+    while (processedLine.length < GRID_SIZE) {
+      processedLine.push(0);
+    }
+
+    mergedFlags.forEach((flag, idx) => {
+      if (!flag) return;
       const targetIdx = isReversed ? GRID_SIZE - 1 - idx : idx;
       if (direction === 'left' || direction === 'right') {
         mergedCells.push({ row: i, col: targetIdx });
       } else {
         mergedCells.push({ row: targetIdx, col: i });
       }
-    }
+    });
 
     working[i] = isReversed ? processedLine.reverse() : processedLine;
   }
@@ -132,6 +201,8 @@ export function moveGrid(grid, direction) {
     gainedScore,
     moved,
     mergedCells,
+    merges,
+    movements,
   };
 }
 
