@@ -1,6 +1,8 @@
 import {
   GRID_SIZE,
+  cloneGrid,
   createEmptyGrid,
+  isGameOver,
   moveGrid,
   randomIntInclusive,
   spawnRandomTiles,
@@ -12,7 +14,16 @@ const boardWrapperEl = document.querySelector('.board-wrapper');
 const mobileControlsEl = document.getElementById('mobile-controls');
 const currentScoreEl = document.getElementById('current-score');
 
+const undoBtnEl = document.getElementById('undo-btn');
+const restartBtnEl = document.getElementById('restart-btn');
+const overlayRestartBtnEl = document.getElementById('overlay-restart-btn');
+
 const gameOverOverlayEl = document.getElementById('game-over-overlay');
+const finalScoreEl = document.getElementById('final-score');
+const saveScoreFormEl = document.getElementById('save-score-form');
+const playerNameInputEl = document.getElementById('player-name-input');
+const saveSuccessMsgEl = document.getElementById('save-success-msg');
+
 const leaderboardModalEl = document.getElementById('leaderboard-modal');
 const leaderboardBtnEl = document.getElementById('leaderboard-btn');
 const closeLeaderboardBtnEl = document.getElementById('close-leaderboard-btn');
@@ -21,9 +32,11 @@ let grid = createEmptyGrid();
 let tileIdGrid = createEmptyGrid();
 let nextTileId = 1;
 let score = 0;
+let previousState = null;
+let gameEnded = false;
 
 function isGameOverVisible() {
-  return gameOverOverlayEl && !gameOverOverlayEl.classList.contains('hidden');
+  return gameEnded || (gameOverOverlayEl && !gameOverOverlayEl.classList.contains('hidden'));
 }
 
 function isLeaderboardVisible() {
@@ -34,6 +47,40 @@ function syncControlsVisibility() {
   if (!mobileControlsEl) return;
   const shouldHide = isGameOverVisible() || isLeaderboardVisible();
   mobileControlsEl.classList.toggle('controls-hidden', shouldHide);
+}
+
+function syncUndoButton() {
+  if (!undoBtnEl) return;
+  undoBtnEl.disabled = gameEnded || previousState === null;
+}
+
+function openGameOverOverlay() {
+  gameEnded = true;
+  previousState = null;
+  syncUndoButton();
+
+  if (finalScoreEl) {
+    finalScoreEl.textContent = String(score);
+  }
+  if (saveScoreFormEl) {
+    saveScoreFormEl.classList.remove('hidden');
+    saveScoreFormEl.reset();
+  }
+  if (saveSuccessMsgEl) {
+    saveSuccessMsgEl.classList.add('hidden');
+  }
+  if (gameOverOverlayEl) {
+    gameOverOverlayEl.classList.remove('hidden');
+  }
+
+  syncControlsVisibility();
+}
+
+function closeGameOverOverlay() {
+  if (gameOverOverlayEl) {
+    gameOverOverlayEl.classList.add('hidden');
+  }
+  syncControlsVisibility();
 }
 
 function openLeaderboardModal() {
@@ -185,19 +232,23 @@ function updateScoreDisplay() {
 }
 
 function handleMove(direction) {
-  if (isGameOverVisible() || isLeaderboardVisible()) return;
+  if (gameEnded || isLeaderboardVisible()) return;
 
-  const prevGrid = grid.map((row) => [...row]);
-  const prevIdGrid = tileIdGrid.map((row) => [...row]);
+  const snapshot = {
+    grid: cloneGrid(grid),
+    tileIdGrid: cloneGrid(tileIdGrid),
+    score,
+  };
 
   const { nextGrid, gainedScore, moved, mergedCells } = moveGrid(grid, direction);
   if (!moved) return;
 
+  previousState = snapshot;
   grid = nextGrid;
   score += gainedScore;
   updateScoreDisplay();
 
-  tileIdGrid = syncTileIdsOnMove(prevGrid, prevIdGrid, direction);
+  tileIdGrid = syncTileIdsOnMove(snapshot.grid, snapshot.tileIdGrid, direction);
 
   const newTilesCount = randomIntInclusive(1, 2);
   const spawned = spawnRandomTiles(grid, newTilesCount);
@@ -206,13 +257,37 @@ function handleMove(direction) {
   }
 
   renderTiles(spawned, mergedCells);
+  syncUndoButton();
+
+  if (isGameOver(grid)) {
+    openGameOverOverlay();
+  }
+}
+
+function undoMove() {
+  if (gameEnded || !previousState) return;
+
+  grid = cloneGrid(previousState.grid);
+  tileIdGrid = cloneGrid(previousState.tileIdGrid);
+  score = previousState.score;
+  previousState = null;
+
+  updateScoreDisplay();
+  syncUndoButton();
+  tileContainerEl.innerHTML = '';
+  renderTiles();
 }
 
 function startNewGame() {
+  gameEnded = false;
+  previousState = null;
+  closeGameOverOverlay();
+
   grid = createEmptyGrid();
   tileIdGrid = createEmptyGrid();
   score = 0;
   updateScoreDisplay();
+  syncUndoButton();
   tileContainerEl.innerHTML = '';
 
   const initialCount = randomIntInclusive(1, 3);
@@ -224,6 +299,10 @@ function startNewGame() {
   renderTiles(spawned);
   syncControlsVisibility();
 }
+
+undoBtnEl?.addEventListener('click', undoMove);
+restartBtnEl?.addEventListener('click', startNewGame);
+overlayRestartBtnEl?.addEventListener('click', startNewGame);
 
 const KEY_TO_DIRECTION = {
   ArrowUp: 'up',
@@ -290,6 +369,13 @@ leaderboardModalEl?.addEventListener('click', (event) => {
   if (event.target === leaderboardModalEl) {
     closeLeaderboardModal();
   }
+});
+
+saveScoreFormEl?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!playerNameInputEl?.value.trim()) return;
+  saveScoreFormEl.classList.add('hidden');
+  saveSuccessMsgEl?.classList.remove('hidden');
 });
 
 window.addEventListener('resize', () => {

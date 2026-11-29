@@ -1,4 +1,5 @@
 export const GRID_SIZE = 4;
+export const DIRECTIONS = ['up', 'down', 'left', 'right'];
 
 export function createEmptyGrid() {
   return Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(0));
@@ -53,7 +54,6 @@ export function spawnRandomTiles(grid, count) {
   return spawned;
 }
 
-
 function slideAndMergeLineLeft(line) {
   const nonZero = line.filter((val) => val !== 0);
   const mergedFlags = new Array(nonZero.length).fill(false);
@@ -91,7 +91,6 @@ function transposeGrid(grid) {
     Array.from({ length: GRID_SIZE }, (__, row) => grid[row][col])
   );
 }
-
 
 export function moveGrid(grid, direction) {
   let working = cloneGrid(grid);
@@ -134,4 +133,13 @@ export function moveGrid(grid, direction) {
     moved,
     mergedCells,
   };
+}
+
+export function canMove(grid) {
+  if (getEmptyCells(grid).length > 0) return true;
+  return DIRECTIONS.some((dir) => moveGrid(grid, dir).moved);
+}
+
+export function isGameOver(grid) {
+  return !canMove(grid);
 }
